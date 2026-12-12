@@ -1,4 +1,5 @@
 .venv/
+/.python/
 __pycache__/
 *.py[cod]
 
@@ -12,3 +13,4 @@ __pycache__/
 data/runtime/
 logs/
 *.log
+/handoffs/
