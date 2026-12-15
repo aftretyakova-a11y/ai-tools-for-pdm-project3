@@ -1,7 +1,6 @@
 import json
 import os
 import re
-from copy import deepcopy
 from http.client import HTTPException
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -10,7 +9,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from dotenv import load_dotenv
 
-from routing import CLIENT_INTRO, QUESTIONS, REASONS, REQUIRED_BY_CATEGORY, render_analysis
+from routing import CLIENT_INTRO, QUESTIONS, REASONS, REQUIRED_BY_CATEGORY, extract_local_facts, render_analysis
 
 
 ROOT = Path(__file__).resolve().parent
@@ -94,13 +93,12 @@ def _redact(text, names):
     return text
 
 
-def _quote_catalog(texts, candidate_quotes, *, duplicate):
+def _quote_catalog(texts, candidate_quotes):
     fragments = dict.fromkeys(candidate_quotes)
-    if not duplicate or not fragments:
-        for text in texts:
-            for sentence in re.split(r"(?<=[.!?])\s+|\n+", text):
-                if fragment := sentence.strip():
-                    fragments.setdefault(fragment, None)
+    for text in texts:
+        for sentence in re.split(r"(?<=[.!?])\s+|\n+", text):
+            if fragment := sentence.strip():
+                fragments.setdefault(fragment, None)
     return {f"q{index}": quote for index, quote in enumerate(fragments, 1)}
 
 
@@ -215,29 +213,39 @@ class YandexAI:
         except (AttributeError, IndexError, KeyError, TypeError):
             raise ModelError("AI_INVALID_RESPONSE") from None
 
-    def _extract(self, sources, evidence, *, duplicate):
+    def extract_facts(self, sources):
+        local_facts, local_conflicts = extract_local_facts(sources)
         order = sources["order"] or {}
         case = sources["case"]
         names = [case.get("sender_name"), order.get("customer_name")]
-        texts = [_redact(case["letter"], names)]
-        texts.extend(_redact(reply["text"], names) for reply in sources["replies"])
+        originals = [("client", case["letter"])]
+        originals.extend((reply["author_role"], reply["text"]) for reply in sources["replies"])
+        texts = [_redact(original, names) for _, original in originals]
         categories = sorted({item["category"] for item in order.get("items", [])})
-        fields = {"reason"}
-        if not duplicate:
-            fields.update(evidence["facts"])
-            for category in categories:
-                fields.update(REQUIRED_BY_CATEGORY.get(category, ()))
+        fields = {"reason", *local_facts}
+        fields.update(conflict["field"] for conflict in local_conflicts)
+        for category in categories:
+            fields.update(REQUIRED_BY_CATEGORY.get(category, ()))
         fields = sorted(fields)
-        reason_values = [evidence["reason_code"]] if duplicate else list(REASONS)
-        value_schema = _enum(reason_values if duplicate else ["YES", "NO", *reason_values])
+        reason_values = list(REASONS)
+        value_schema = _enum(["YES", "NO", *reason_values])
         candidates = {
-            field: info for field, info in evidence["facts"].items()
-            if field in fields and any(info["quote"] in text for text in texts)
+            field: info for field, info in local_facts.items()
+            if any(info["quote"] in text for text in texts)
         }
-        quotes = _quote_catalog(texts, (info["quote"] for info in candidates.values()), duplicate=duplicate)
+        catalog = _quote_catalog(texts, (info["quote"] for info in candidates.values()))
+        quote_sources = {}
+        for identifier, quote in catalog.items():
+            for (source, original), text in zip(originals, texts, strict=True):
+                if quote in text and quote in original:
+                    quote_sources[identifier] = source
+                    break
+        quotes = {identifier: catalog[identifier] for identifier in quote_sources}
         quote_ids = {quote: identifier for identifier, quote in quotes.items()}
         hints = []
         for field, info in candidates.items():
+            if info["quote"] not in quote_ids:
+                continue
             value = info["value"]
             if isinstance(value, bool):
                 value = "YES" if value else "NO"
@@ -247,11 +255,8 @@ class YandexAI:
         conflict = _object({"field": _enum(fields), "quote_ids": _array(quote_schema)})
         schema = _object({"facts": _array(fact), "unknown_fields": _array(_enum(fields)), "conflicts": _array(conflict)})
         instructions = (
-            "Проверь код причины и цитату по идентификатору из candidate_facts. "
-            "Проверь только поле reason, остальные сведения для этого запроса не нужны. "
-            "Если цитата не подтверждает основание, укажи reason в unknown_fields."
-            if duplicate else
-            "Проверь кандидатов по письму. Для фактов и противоречий верни идентификаторы из quotes. "
+            "Извлеки сведения из письма. candidate_facts — подсказки, используй и другие цитаты из quotes. "
+            "Для каждого факта и противоречия верни идентификаторы соответствующих цитат. "
             "Для причины выбери код из reason_codes, для прочих полей используй YES или NO. "
             "Каждое поле упоминай один раз, неизвестные указывай в unknown_fields."
         )
@@ -266,8 +271,10 @@ class YandexAI:
         _exact_keys(response, ("facts", "unknown_fields", "conflicts"))
         if not all(isinstance(response[key], list) for key in response):
             raise ModelError("AI_INVALID_RESPONSE")
-        verified = []
-        unverified = set()
+        verified = {}
+        to_verify = {}
+        unknown = set()
+        conflicts = []
         seen = set()
 
         def claim(field):
@@ -287,36 +294,89 @@ class YandexAI:
             allowed = reason_values if field == "reason" else ("YES", "NO")
             if value not in allowed:
                 raise ModelError("AI_INVALID_RESPONSE")
-            quote = exact_quote(item["quote_id"])
+            identifier = item["quote_id"]
+            quote = exact_quote(identifier)
             interpreted = value if field == "reason" else value == "YES"
-            baseline = evidence["facts"].get(field)
-            if baseline and baseline["value"] == interpreted and baseline["quote"] in quote:
-                verified.append({"field": field, "quote": quote})
+            candidate = {"value": interpreted, "quote": quote, "source": quote_sources[identifier]}
+            local = local_facts.get(field)
+            if local and local["value"] == interpreted and local["quote"] == quote:
+                verified[field] = candidate
             else:
-                unverified.add(field)
+                to_verify[field] = candidate
         for field in response["unknown_fields"]:
             claim(field)
-            unverified.add(field)
+            unknown.add(field)
         for item in response["conflicts"]:
             _exact_keys(item, ("field", "quote_ids"))
             claim(item["field"])
             identifiers = item["quote_ids"]
             if not isinstance(identifiers, list) or len(identifiers) != 2:
                 raise ModelError("AI_INVALID_RESPONSE")
-            if exact_quote(identifiers[0]) == exact_quote(identifiers[1]):
+            pair = [exact_quote(identifier) for identifier in identifiers]
+            if pair[0] == pair[1]:
                 raise ModelError("AI_INVALID_RESPONSE")
-            unverified.add(item["field"])
-        return verified, sorted(unverified.union(set(fields).difference(seen)))
+            conflicts.append({"field": item["field"], "quotes": pair})
 
-    def assist(self, sources, baseline):
-        evidence = deepcopy(baseline.evidence)
-        verified, unverified = self._extract(
-            sources, evidence, duplicate=baseline.route == "DUPLICATE_OR_PROCESSED",
+        if to_verify:
+            supported = self._verify_facts(to_verify, texts)
+            for field, candidate in to_verify.items():
+                local = local_facts.get(field)
+                if field not in supported:
+                    unknown.add(field)
+                elif local and local["value"] != candidate["value"]:
+                    if local["quote"] == candidate["quote"]:
+                        unknown.add(field)
+                    else:
+                        conflicts.append({"field": field, "quotes": [local["quote"], candidate["quote"]]})
+                else:
+                    verified[field] = candidate
+
+        missing = unknown.union(set(fields).difference(seen))
+        installed = local_facts.get("installed")
+        damaged = verified.get("damaged")
+        if (
+            categories == ["HOME_GOODS"] and "installed" in missing and "installed" not in to_verify
+            and installed and installed["value"] is False
+            and damaged and damaged["value"] is False
+            and installed["source"] == damaged["source"] and installed["quote"] in damaged["quote"]
+        ):
+            # The accepted damage quote can also state explicitly that there are no installation marks.
+            verified["installed"] = installed
+            missing.remove("installed")
+
+        return {
+            "facts": verified,
+            "unverified_fields": sorted(missing),
+            "conflicts": conflicts,
+        }
+
+    def _verify_facts(self, candidates, texts):
+        claims = [
+            {"field": field, "question": QUESTIONS.get(field, "Укажите код причины возврата."),
+             "value": fact["value"], "quote": fact["quote"]}
+            for field, fact in candidates.items()
+        ]
+        result = self._structured(
+            "VERIFY_FACTS",
+            {"claims": claims, "letter": texts[0], "replies": texts[1:]},
+            _object({"supported_fields": _array(_enum(candidates))}),
         )
+        _exact_keys(result, ("supported_fields",))
+        supported = result["supported_fields"]
+        if (
+            not isinstance(supported, list)
+            or any(not isinstance(field, str) or field not in candidates for field in supported)
+            or len(set(supported)) != len(supported)
+        ):
+            raise ModelError("AI_INVALID_RESPONSE")
+        return set(supported)
+
+    def draft(self, analysis, extraction):
+        evidence = analysis.evidence
         client_phrases = (
             {"questions_only": ""}
-            if baseline.route == "NEED_MORE_INFORMATION"
-            else {"standard": CLIENT_INTRO[baseline.route], "alternative": CLIENT_ALTERNATIVES[baseline.route]}
+            if analysis.route == "NEED_MORE_INFORMATION"
+            else {"standard": CLIENT_INTRO[analysis.route], "alternative": CLIENT_ALTERNATIVES[analysis.route]}
         )
         questions = {field: QUESTIONS[field] for field in evidence["missing_fields"]}
         findings = {f"fact_{number}": value for number, value in enumerate(evidence["findings"], 1)}
@@ -341,14 +401,17 @@ class YandexAI:
             raise ModelError("AI_INVALID_RESPONSE")
         question_ids = _permutation(wording["question_ids"], questions)
         finding_ids = _permutation(wording["manager_finding_ids"], findings)
-        evidence["model"] = {
+        model = {
+            **extraction,
             "source": "yandex_ai_studio",
-            "verified_quotes": verified,
-            "unverified_fields": unverified,
+            "verified_quotes": [
+                {"field": field, "quote": fact["quote"]}
+                for field, fact in extraction["facts"].items()
+            ],
             "question_ids": question_ids,
             "client_phrase_id": phrase_id,
         }
         return render_analysis(
-            baseline.route, evidence, client_intro=client_phrases[phrase_id],
+            analysis.route, {**evidence, "model": model}, client_intro=client_phrases[phrase_id],
             questions=question_ids, findings=[findings[identifier] for identifier in finding_ids],
         )

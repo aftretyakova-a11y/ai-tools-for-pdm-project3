@@ -143,6 +143,14 @@ def render_analysis(route, evidence, *, client_intro=None, questions=None, findi
         *findings,
         f"Правила — {', '.join(evidence['rules'])}.",
     ]
+    for conflict in evidence["conflicts"]:
+        if origins := conflict.get("origins"):
+            question = QUESTIONS[conflict["field"]]
+            quotations = " / ".join(
+                f"{origin} — «{quote}»"
+                for origin, quote in zip(origins, conflict["quotes"], strict=True)
+            )
+            manager.append(f"Противоречие по вопросу «{question}» — {quotations}.")
     if matches := evidence["matching_history_record_ids"]:
         manager.append(f"Связанные решения — {', '.join(matches)}.")
     if evidence["days_since_delivery"] is not None:
@@ -236,20 +244,18 @@ def _duplicate_history(history, order_items, line_ids, reason_code, category):
     return matches, ambiguous
 
 
-def analyze_sources(sources, *, policy_version, policy_digest, force_manual=False):
-    case = sources["case"]
-    order = sources["order"]
+def _letter_text(sources):
     replies = sources.get("replies", [])
-    text = "\n".join([case["letter"], *(reply["text"] for reply in replies)])
+    return "\n".join([sources["case"]["letter"], *(reply["text"] for reply in replies)])
+
+
+def extract_local_facts(sources):
+    case = sources["case"]
+    replies = sources.get("replies", [])
+    text = _letter_text(sources)
     facts, conflicts = _signals(text)
-    items = _target_items(order, text, replies[-1]["text"] if replies else "")
-    categories = {item["category"] for item in items}
-    category = next(iter(categories)) if len(categories) == 1 else None
-    line_ids = [item["line_id"] for item in items]
-    reason_code = None
     for code, pattern in REASONS.items():
         if quote := _matched(pattern, text):
-            reason_code = code
             facts["reason"] = {"value": code, "quote": quote, "source": "client"}
             break
     for fact in facts.values():
@@ -259,6 +265,36 @@ def analyze_sources(sources, *, policy_version, policy_digest, force_manual=Fals
                 if quote in reply["text"]:
                     fact["source"] = reply["author_role"]
                     break
+    return facts, conflicts
+
+
+def _quote_origin(sources, quote):
+    if quote in sources["case"]["letter"]:
+        return "письмо клиента"
+    for reply in sources.get("replies", []):
+        if quote in reply["text"]:
+            return "уточнение менеджера" if reply["author_role"] == "manager" else "уточнение клиента"
+    return "письмо и уточнения"
+
+
+def analyze_sources(sources, *, policy_version, policy_digest, force_manual=False, extraction=None):
+    case = sources["case"]
+    order = sources["order"]
+    replies = sources.get("replies", [])
+    text = _letter_text(sources)
+    items = _target_items(order, text, replies[-1]["text"] if replies else "")
+    categories = {item["category"] for item in items}
+    category = next(iter(categories)) if len(categories) == 1 else None
+    line_ids = [item["line_id"] for item in items]
+    facts, conflicts = extract_local_facts(sources)
+    if extraction is not None:
+        conflicts_by_field = {conflict["field"]: conflict for conflict in (*conflicts, *extraction["conflicts"])}
+        facts = {field: fact for field, fact in extraction["facts"].items() if field not in conflicts_by_field}
+        conflicts = [
+            {**conflict, "origins": [_quote_origin(sources, quote) for quote in conflict["quotes"]]}
+            for conflict in conflicts_by_field.values()
+        ]
+    reason_code = facts.get("reason", {}).get("value")
     evidence = {
         "order_number": order["order_number"] if order else None,
         "order_line_ids": line_ids,

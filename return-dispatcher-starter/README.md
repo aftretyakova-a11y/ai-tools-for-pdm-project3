@@ -64,6 +64,24 @@ if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 
 Безмодельный прогон через CLI и восстановление тестовой очереди описаны в [runbook.md](runbook.md). Запуск и повторное открытие SQLite проверены на NUC с Linux и Python 3.13.
 
+### Автоматические проверки
+
+После установки зависимостей запустите тесты из корня проекта.
+
+На macOS выполните команду.
+
+```bash
+.venv/bin/python -m unittest discover -s tests -v
+```
+
+В Windows используйте PowerShell.
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+```
+
+Тесты используют временные базы SQLite и тестовые ответы HTTP-адаптера модели. Итоги рабочего прогона всех 16 дел через реальный Yandex AI Studio и результаты проверок указаны в [checks.md](checks.md).
+
 ## Материалы для сдачи
 
 | Материал | Файлы |
@@ -72,6 +90,6 @@ if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 | Исходная очередь и правила | `data/open-cases.json`, `data/orders.json`, `data/return-history.json`, `policy/return-policy.md`, `policy/category-rules.md` |
 | Спецификации | [spec.md](spec.md), [AGENTS.md](AGENTS.md), [agent-spec.md](agent-spec.md), [system-prompt.md](system-prompt.md) |
 | Описание и эксплуатация | [README.md](README.md), [agent-decision-card.md](agent-decision-card.md), [case-card.md](case-card.md), [runbook.md](runbook.md) |
-| Результаты | [case-results.md](case-results.md), [checks.md](checks.md) |
+| Результаты и автоматические проверки | [case-results.md](case-results.md), [checks.md](checks.md), [tests/test_model_facts.py](tests/test_model_facts.py) |
 
 Таблица результатов сохраняет черновики и итоги рабочей очереди. Воспроизводимая чистая очередь создаётся из исходных JSON. При передаче проекта используйте перечисленные файлы. `.env`, виртуальное окружение и содержимое `data/runtime/` относятся к локальному окружению.

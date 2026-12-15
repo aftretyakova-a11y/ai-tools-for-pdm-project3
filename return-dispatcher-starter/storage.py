@@ -92,6 +92,11 @@ def _policy_snapshot():
     return {"policy_version": POLICY_VERSION, "policy_digest": digest}
 
 
+def _letter_digest(sources):
+    messages = [sources["case"]["letter"], sources["replies"]]
+    return sha256(json.dumps(messages, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
+
+
 def _prepare_schema(database):
     version = database.execute("PRAGMA user_version").fetchone()[0]
     if version == SCHEMA_VERSION:
@@ -423,11 +428,14 @@ class CaseStore:
             if sources["case"]["status"] == "DECIDED":
                 return self._save_analysis(database, sources, policy)
 
-        baseline = analyze_sources(sources, **policy)
-        analysis = model_factory().assist(sources, baseline)
-        if analysis.route != baseline.route or {
+        model = model_factory()
+        extraction = model.extract_facts(sources)
+        extraction["source_digest"] = _letter_digest(sources)
+        server_analysis = analyze_sources(sources, **policy, extraction=extraction)
+        analysis = model.draft(server_analysis, extraction)
+        if analysis.route != server_analysis.route or {
             key: value for key, value in analysis.evidence.items() if key != "model"
-        } != baseline.evidence:
+        } != server_analysis.evidence:
             raise StorageError("MODEL_POLICY_MISMATCH")
         with closing(self._connect()) as database, database:
             database.execute("BEGIN IMMEDIATE")
@@ -495,7 +503,7 @@ class CaseStore:
             self._audit_transition(database, "REPLY_ADDED", case, next_version, "OPEN")
             return {"case_id": case_id, "status": "OPEN", "version": next_version}
 
-    def confirm(self, case_id, version, outcome, *, actor, note=None):
+    def confirm(self, case_id, version, outcome, *, actor, note=None, check_role=None):
         actor.require_manager(case_id)
         if type(version) is not int or version < 1:
             raise StorageError("STALE_VERSION")
@@ -514,6 +522,8 @@ class CaseStore:
             if case["status"] == "DECIDED":
                 decision = database.execute("SELECT * FROM decisions WHERE case_id = ?", (case_id,)).fetchone()
                 if decision and decision["outcome"] == outcome:
+                    if check_role is not None:
+                        check_role()
                     return dict(decision)
                 raise StorageError("INVALID_TRANSITION")
             if case["status"] not in ("AWAITING_MANAGER", "AWAITING_MANUAL_REVIEW"):
@@ -525,8 +535,15 @@ class CaseStore:
             if not stored:
                 raise StorageError("ANALYSIS_REQUIRED")
             evidence = json.loads(stored["evidence_json"])
-            evidence.pop("model", None)
-            current = analyze_sources(sources, **_policy_snapshot(), force_manual=evidence.get("force_manual", False))
+            extraction = evidence.pop("model", None)
+            if extraction is not None and (
+                "facts" not in extraction or extraction.get("source_digest") != _letter_digest(sources)
+            ):
+                raise StorageError("STALE_ANALYSIS")
+            current = analyze_sources(
+                sources, **_policy_snapshot(), force_manual=evidence.get("force_manual", False),
+                extraction=extraction,
+            )
             if (
                 current.route != stored["route"] or current.evidence != evidence
                 or current.status != case["status"]
@@ -537,6 +554,8 @@ class CaseStore:
             if outcome == "DENY" and current.route != "RECOMMEND_DENY" and not note:
                 raise StorageError("MANAGER_NOTE_REQUIRED")
 
+            if check_role is not None:
+                check_role()
             reference = f"RA-{case_id}-{version}" if outcome == "APPROVE" else None
             database.execute(
                 """

@@ -64,6 +64,11 @@ def create_app(database_path=DEFAULT_DATABASE, *, model_factory=YandexAI.from_en
             return Actor("client", "demo-client", context.get("case_id"))
         raise StorageError("FORBIDDEN")
 
+    def require_current_manager(context, case_id):
+        if role_context() is not context:
+            raise StorageError("FORBIDDEN")
+        active_actor(focused=True).require_manager(case_id)
+
     def payload(*required, optional=()):
         data = request.get_json(silent=True)
         if not isinstance(data, dict) or set(data).difference((*required, *optional)) or not all(
@@ -141,13 +146,9 @@ def create_app(database_path=DEFAULT_DATABASE, *, model_factory=YandexAI.from_en
         actor.require_manager(case_id)
         payload()
 
-        def verify_role():
-            if role_context() is not context:
-                raise StorageError("FORBIDDEN")
-            active_actor(focused=True).require_manager(case_id)
-
         return store.analyze_with_model(
-            case_id, actor=actor, model_factory=model_factory, check_role=verify_role,
+            case_id, actor=actor, model_factory=model_factory,
+            check_role=lambda: require_current_manager(context, case_id),
         )
 
     @app.post("/api/cases/<case_id>/review")
@@ -175,11 +176,13 @@ def create_app(database_path=DEFAULT_DATABASE, *, model_factory=YandexAI.from_en
 
     @app.post("/api/cases/<case_id>/confirm")
     def confirm(case_id):
+        context = role_context()
         actor = active_actor(focused=True)
         actor.require_manager(case_id)
         data = payload("version", "outcome", optional=("note",))
         return store.confirm(
             case_id, data["version"], data["outcome"], actor=actor, note=data.get("note"),
+            check_role=lambda: require_current_manager(context, case_id),
         )
 
     return app
