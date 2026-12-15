@@ -1,0 +1,528 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Возвраты · Клевер Маркет</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font: 16px/1.5 "Aptos", "Segoe UI", system-ui, sans-serif;
+      color: #20332d;
+      background: #f3f5ef;
+      --paper: #fff;
+      --muted: #52665c;
+      --line: #dce5dc;
+      --green: #165741;
+      --deep: #13382d;
+      --radius: 16px;
+    }
+
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; min-height: 100vh; }
+    button, select, textarea { font: inherit; }
+    button { cursor: pointer; }
+    button:disabled { cursor: default; opacity: .48; }
+    :focus-visible { outline: 3px solid #568c75; outline-offset: 3px; }
+    h1, h2, h3, p { margin: 0; }
+    h1 { font-size: clamp(1.7rem, 3vw, 2.45rem); letter-spacing: -.042em; line-height: 1.15; }
+    h2 { font-size: 1.35rem; letter-spacing: -.022em; line-height: 1.25; }
+    h3 { font-size: 1rem; line-height: 1.35; }
+    code { font: .85em ui-monospace, Consolas, monospace; overflow-wrap: anywhere; }
+    .wrap { max-width: 1330px; margin: auto; padding-inline: clamp(16px, 4vw, 48px); }
+    .masthead { position: sticky; top: 0; z-index: 1; color: #f7fff6; background: var(--deep); border-bottom: 4px solid #b8d7a4; }
+    .masthead .wrap { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 74px; }
+    .brand { display: flex; align-items: center; gap: 12px; font-size: 1.15rem; font-weight: 720; }
+    .mark { width: 31px; height: 31px; display: grid; grid-template-columns: repeat(2, 1fr); gap: 3px; flex: none; }
+    .mark i { display: block; background: #b8d7a4; border-radius: 65% 65% 14% 65%; }
+    .mark i:nth-child(2) { rotate: 90deg; }
+    .mark i:nth-child(3) { rotate: -90deg; }
+    .mark i:nth-child(4) { rotate: 180deg; }
+    .roles { display: flex; gap: 3px; border-radius: 11px; background: #0e2e25; padding: 4px; }
+    .role { padding: 7px 12px; border: 0; border-radius: 8px; color: #e8f7e6; background: transparent; font-size: .88rem; }
+    .role[aria-pressed="true"] { color: #16392e; background: #d6ebcf; font-weight: 700; }
+    .role[aria-pressed="true"]:disabled { opacity: 1; }
+    .masthead :focus-visible { outline-color: #b8d7a4; }
+    .page { padding-top: 32px; padding-bottom: 42px; }
+    .intro { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
+    .muted, .meta { color: var(--muted); font-size: .88rem; }
+    .workspace { display: grid; grid-template-columns: minmax(245px, 305px) minmax(0, 1fr); gap: 20px; align-items: start; }
+    .panel { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); }
+    .empty { padding: 26px; display: grid; justify-items: start; gap: 12px; }
+    .queue { position: sticky; top: 98px; overflow: hidden; }
+    .queue-head { display: flex; justify-content: space-between; align-items: baseline; padding: 16px 18px; border-bottom: 1px solid var(--line); }
+    .queue-head h2 { font-size: 1rem; }
+    .queue-list { list-style: none; padding: 0; margin: 0; max-height: min(72vh, 830px); overflow: auto; }
+    .queue-list li + li { border-top: 1px solid #edf0ea; }
+    .queue-item { display: grid; width: 100%; gap: 5px; background: transparent; border: 0; color: inherit; text-align: left; padding: 13px 15px 13px 17px; }
+    .queue-item:hover { background: #f3f7f1; }
+    .queue-item[aria-current="true"] { background: #e7f2e7; box-shadow: inset 4px 0 var(--green); }
+    .queue-item:focus-visible { outline-offset: -3px; }
+    .queue-meta { display: flex; align-items: baseline; gap: 8px; justify-content: space-between; }
+    .queue-id { color: #2d5a48; font: 700 .77rem/1.3 ui-monospace, Consolas, monospace; }
+    .queue-title { font-size: .9rem; font-weight: 620; line-height: 1.35; }
+    .chip { display: inline-flex; align-items: center; border-radius: 99px; padding: 4px 9px; color: #355747; background: #eaf2eb; font-size: .75rem; font-weight: 660; line-height: 1.2; white-space: nowrap; }
+    .chip[data-status="AWAITING_INFORMATION"] { color: #694c13; background: #faedce; }
+    .chip[data-status="AWAITING_MANUAL_REVIEW"] { color: #624070; background: #f0e7f3; }
+    .chip[data-status="AWAITING_MANAGER"] { color: #204e67; background: #e7f1f8; }
+    .chip[data-status="DECIDED"] { color: #19523c; background: #d8efda; }
+    .card { min-width: 0; overflow-wrap: anywhere; }
+    .card-head { padding: 22px 24px 18px; border-bottom: 1px solid var(--line); }
+    .card-head h2 { margin-top: 8px; }
+    .case-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+    .toolbar { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+    .button { padding: 8px 13px; border-radius: 9px; border: 1px solid #c9d8cb; background: #f5f9f4; color: var(--deep); font-weight: 650; font-size: .89rem; }
+    .button:hover:not(:disabled) { background: #e8f2e8; }
+    .button.primary { border-color: var(--green); background: var(--green); color: #fff; }
+    .button.primary:hover:not(:disabled) { background: #234534; }
+    .section { padding: 17px 24px; }
+    .section + .section { border-top: 1px solid var(--line); }
+    .section h3 { margin-bottom: 8px; }
+    .message { border-left: 3px solid #a7c7ad; background: #f3f8f2; border-radius: 0 11px 11px 0; padding: 11px 13px; }
+    .message + .message { margin-top: 9px; }
+    .message.internal { background: #f3f2f7; border-left-color: #c4b8d0; }
+    .message .meta { margin-bottom: 4px; font-weight: 600; }
+    .text { white-space: pre-wrap; }
+    .list { margin: 8px 0 0; padding-left: 20px; }
+    .list li + li { margin-top: 5px; }
+    .source-row { display: flex; justify-content: space-between; align-items: baseline; gap: 14px; padding: 7px 0; }
+    .source-row + .source-row { border-top: 1px solid #edf1ec; }
+    .price { color: #375748; flex: none; font-variant-numeric: tabular-nums; }
+    details { margin-top: 10px; }
+    summary { cursor: pointer; color: #315a49; font-weight: 650; }
+    .details-copy { white-space: pre-wrap; background: #f3f7f1; border-radius: 9px; padding: 10px; margin-top: 6px; font-size: .86rem; }
+    .drafts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px; }
+    label { display: grid; gap: 5px; color: #365447; font-size: .88rem; font-weight: 650; }
+    textarea, select { width: 100%; padding: 8px 10px; background: #fbfcfa; border: 1px solid #cbd9ce; border-radius: 9px; color: #20332d; font-weight: 400; }
+    textarea { min-height: 80px; resize: vertical; }
+    textarea[readonly] { background: #f3f6f1; }
+    .drafts textarea { min-height: 126px; }
+    .row-form { display: grid; gap: 10px; }
+    .decision-section { background: #f5faf3; border-radius: 0 0 var(--radius) var(--radius); }
+    .feedback { border: 1px solid #c8dcca; border-radius: 11px; background: #e7f2e6; margin-bottom: 16px; padding: 9px 13px; }
+    .feedback.error { color: #782f2b; background: #fff0ed; border-color: #e8c1b9; }
+    .decision-ref { display: inline-block; margin-top: 6px; color: #194733; background: #dfefdc; padding: 3px 8px; border-radius: 6px; }
+    dialog { border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper); color: inherit; padding: 24px; width: min(430px, calc(100% - 32px)); }
+    dialog::backdrop { background: #13382d80; }
+    dialog p { margin-top: 9px; }
+    dialog .toolbar { justify-content: flex-end; }
+    @media (max-width: 780px) {
+      .page { padding-top: 21px; }
+      .workspace { grid-template-columns: minmax(0, 1fr); gap: 13px; }
+      .queue { position: static; }
+      .queue-list { max-height: 250px; }
+      .card-head, .section { padding-inline: 16px; }
+    }
+    @media (max-width: 520px) {
+      .masthead .wrap { align-items: flex-start; flex-direction: column; padding-block: 12px; }
+      .drafts { grid-template-columns: minmax(0, 1fr); }
+      .queue-list { max-height: 215px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="masthead">
+    <div class="wrap">
+      <div class="brand">
+        <span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        <span>Клевер Маркет</span>
+      </div>
+      <div class="roles" role="group" aria-label="Роль">
+        <button class="role" id="role-manager" type="button" aria-pressed="false">Менеджер</button>
+        <button class="role" id="role-client" type="button" aria-pressed="false" disabled>Клиент</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap page">
+    <div class="intro">
+      <h1 id="page-title">Обращения по возвратам</h1>
+    </div>
+    <div id="feedback" class="feedback" role="status" hidden></div>
+    <section id="welcome" class="panel empty">
+      <h2>Очередь возвратов</h2>
+      <p class="muted">Откройте очередь в роли менеджера. В карточке можно переключиться на клиента этого дела.</p>
+      <button class="button primary" id="open-queue" type="button">Открыть очередь</button>
+    </section>
+
+    <div class="workspace" id="workspace" hidden>
+      <aside class="panel queue" aria-labelledby="queue-title">
+        <div class="queue-head">
+          <h2 id="queue-title">Очередь</h2><span class="muted" id="queue-count"></span>
+        </div>
+        <ul class="queue-list" id="queue"></ul>
+      </aside>
+      <article class="panel card" id="card" hidden>
+        <header class="card-head">
+          <div class="case-top">
+            <span class="meta" id="case-meta"></span><span class="chip" id="case-status"></span>
+          </div>
+          <h2 id="case-title"></h2>
+          <div class="toolbar" id="review-actions" hidden>
+            <button type="button" class="button primary" id="analyze">Разобрать обращение</button>
+            <button type="button" class="button" id="manual">Ручная проверка</button>
+          </div>
+        </header>
+        <section class="section">
+          <h3>Диалог</h3>
+          <div id="dialog"></div>
+        </section>
+        <section class="section" id="sources" hidden>
+          <h3 id="order-title"></h3>
+          <p class="meta" id="delivery"></p>
+          <div id="order-items"></div>
+          <details>
+            <summary id="history-title">История возвратов</summary>
+            <ul class="list" id="history"></ul>
+          </details>
+        </section>
+        <section class="section" id="analysis" hidden>
+          <h3 id="route"></h3>
+          <ul class="list" id="findings"></ul>
+          <details>
+            <summary>Факты и правила</summary>
+            <ul class="list" id="facts"></ul>
+            <p class="details-copy" id="rules"></p>
+          </details>
+        </section>
+        <section class="section" id="draft-panel" hidden>
+          <form id="draft-form">
+            <div class="drafts">
+              <label>Клиентский черновик<textarea id="client-draft" required></textarea></label>
+              <label>Менеджерская заметка<textarea id="manager-draft" required></textarea></label>
+            </div>
+            <div class="toolbar" id="draft-toolbar">
+              <button type="submit" class="button" id="save-drafts">Сохранить черновики</button>
+            </div>
+          </form>
+        </section>
+        <section class="section" id="reply-panel" hidden>
+          <form id="reply-form" class="row-form">
+            <label><span id="reply-label"></span><textarea id="reply-text" required></textarea></label>
+            <div><button type="submit" class="button primary" id="reply-submit"></button></div>
+          </form>
+        </section>
+        <section class="section decision-section" id="decision-panel" hidden>
+          <h3>Итоговое решение</h3>
+          <p id="decision-description" class="text" hidden></p>
+          <code id="decision-reference" class="decision-ref" hidden></code>
+          <form id="decision-form" class="row-form" hidden>
+            <label>Решение менеджера<select id="decision-outcome"></select></label>
+            <label id="note-label" hidden>Основание менеджера<textarea id="decision-note"></textarea></label>
+            <div><button type="submit" class="button primary" id="prepare-confirm">Подтвердить решение</button></div>
+          </form>
+        </section>
+      </article>
+    </div>
+  </main>
+
+  <dialog id="confirm-dialog" aria-labelledby="confirm-title">
+    <h2 id="confirm-title">Подтвердить решение?</h2>
+    <p id="confirm-description"></p>
+    <div class="toolbar">
+      <form method="dialog"><button class="button" type="submit">Отмена</button></form>
+      <button class="button primary" id="confirm" type="button">Подтвердить</button>
+    </div>
+  </dialog>
+
+  <script>
+    const $ = id => document.getElementById(id);
+    const state = {role: null, selected: null, queue: [], card: null, busy: false};
+    const statusNames = {
+      OPEN: 'Открыто', AWAITING_MANAGER: 'На подтверждении', AWAITING_INFORMATION: 'Ждёт уточнения',
+      AWAITING_MANUAL_REVIEW: 'Ручная проверка', UNDER_REVIEW: 'Рассматривается', DECIDED: 'Решено',
+    };
+    const routeNames = {
+      RECOMMEND_APPROVE: 'Рекомендовать возврат', RECOMMEND_DENY: 'Рекомендовать отказ',
+      NEED_MORE_INFORMATION: 'Запросить уточнение', MANUAL_REVIEW: 'Передать на ручную проверку',
+      DUPLICATE_OR_PROCESSED: 'Повторное обращение',
+    };
+    const outcomes = {APPROVE: 'Одобрить возврат', DENY: 'Отказать в возврате', LINK: 'Связать с предыдущим решением'};
+    const errorNames = {
+      FORBIDDEN: 'Для этого действия нужна подходящая роль и открытое дело.',
+      CASE_NOT_FOUND: 'Дело отсутствует в очереди.',
+      STALE_VERSION: 'Дело изменилось. Откройте его заново и проверьте актуальную версию.',
+      STALE_ANALYSIS: 'Основания изменились. Запустите разбор заново.',
+      INVALID_TRANSITION: 'Действие недоступно в текущем состоянии.',
+      OUTCOME_NOT_ALLOWED: 'Это решение недоступно при текущих основаниях.',
+      MANAGER_NOTE_REQUIRED: 'Укажите основание решения менеджера.',
+      EMPTY_REPLY: 'Введите текст ответа.',
+      EMPTY_DRAFT: 'Заполните оба черновика.',
+      AI_CONFIG_MISSING: 'Подключение Yandex AI Studio не настроено. Можно перейти к ручной проверке.',
+      AI_CONFIG_INVALID: 'Проверьте настройки Yandex AI Studio. Можно перейти к ручной проверке.',
+      AI_AUTH_FAILED: 'Yandex AI Studio отклонила подключение. Можно перейти к ручной проверке.',
+      AI_RATE_LIMIT: 'Yandex AI Studio временно ограничила запросы. Повторите позже или начните ручную проверку.',
+      AI_TIMEOUT: 'Yandex AI Studio не ответила вовремя. Повторите разбор или начните ручную проверку.',
+      AI_UNAVAILABLE: 'Yandex AI Studio недоступна. Повторите разбор или начните ручную проверку.',
+      AI_REQUEST_REJECTED: 'Yandex AI Studio отклонила запрос. Можно перейти к ручной проверке.',
+      AI_INVALID_RESPONSE: 'Ответ модели не прошёл проверку. Повторите разбор или начните ручную проверку.',
+      MODEL_POLICY_MISMATCH: 'Разбор не прошёл проверку правил. Можно перейти к ручной проверке.',
+    };
+    const money = new Intl.NumberFormat('ru-RU', {style: 'currency', currency: 'RUB', maximumFractionDigits: 0});
+    const dateFormat = new Intl.DateTimeFormat('ru-RU', {day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC'});
+    const localDate = value => value ? dateFormat.format(new Date(value.slice(0, 10) + 'T00:00:00Z')) : '';
+    const visible = (id, value) => { $(id).hidden = !value; };
+
+    function element(tag, value, className) {
+      const node = document.createElement(tag);
+      if (value) node.textContent = value;
+      if (className) node.className = className;
+      return node;
+    }
+
+    async function api(path, body) {
+      const response = await fetch(path, body === undefined ? {} : {
+        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body),
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(errorNames[data?.error] || 'Не удалось выполнить действие. Повторите попытку.');
+      return data;
+    }
+
+    function feedback(message = '', error = false) {
+      $('feedback').textContent = message;
+      $('feedback').classList.toggle('error', error);
+      visible('feedback', Boolean(message));
+    }
+
+    function roleControls() {
+      const manager = state.role === 'manager';
+      $('role-manager').setAttribute('aria-pressed', String(manager));
+      $('role-client').setAttribute('aria-pressed', String(state.role === 'client'));
+      $('role-manager').disabled = state.busy;
+      $('role-client').disabled = state.busy || !manager || !state.selected;
+      $('open-queue').disabled = state.busy;
+      $('workspace').setAttribute('aria-busy', String(state.busy));
+      for (const id of ['analyze', 'manual', 'save-drafts', 'reply-submit', 'prepare-confirm', 'confirm']) {
+        $(id).disabled = state.busy;
+      }
+    }
+
+    async function work(operation) {
+      if (state.busy) return;
+      state.busy = true;
+      roleControls();
+      feedback();
+      try {
+        await operation();
+      } catch (error) {
+        feedback(error.message || 'Не удалось загрузить данные.', true);
+      } finally {
+        state.busy = false;
+        roleControls();
+      }
+    }
+
+    function queueView() {
+      $('page-title').textContent = state.role === 'client' ? 'Моё обращение' : 'Обращения по возвратам';
+      $('queue-title').textContent = state.role === 'client' ? 'Обращение' : 'Очередь';
+      $('queue-count').textContent = state.queue.length;
+      $('queue').replaceChildren(...state.queue.map(item => {
+        const row = element('li');
+        const button = element('button', null, 'queue-item');
+        button.type = 'button';
+        button.setAttribute('aria-current', String(item.case_id === state.selected));
+        const meta = element('span', null, 'queue-meta');
+        const status = element('span', statusNames[item.status], 'chip');
+        status.dataset.status = item.status;
+        meta.append(element('span', item.case_id, 'queue-id'), status);
+        button.append(meta, element('span', item.subject, 'queue-title'));
+        button.addEventListener('click', () => work(() => openCard(item.case_id)));
+        row.append(button);
+        return row;
+      }));
+    }
+
+    function message(label, text, internal = false) {
+      const block = element('div', null, internal ? 'message internal' : 'message');
+      block.append(element('p', label, 'meta'), element('p', text, 'text'));
+      return block;
+    }
+
+    function sourceView(data) {
+      const order = data.order;
+      $('order-title').textContent = order ? 'Заказ ' + order.order_number : 'Заказ требует уточнения';
+      $('delivery').textContent = order?.delivered_at ? 'Доставлен ' + localDate(order.delivered_at) : '';
+      $('order-items').replaceChildren(...(order?.items || []).map(item => {
+        const row = element('div', null, 'source-row');
+        const name = element('div');
+        const selected = data.analysis?.evidence.order_line_ids?.includes(item.line_id);
+        name.append(element('p', item.name), element('p', item.sku + (selected ? ' · В разборе' : ''), 'meta'));
+        row.append(name, element('span', money.format(item.price_rub), 'price'));
+        return row;
+      }));
+      $('history-title').textContent = 'История возвратов · ' + data.history.length;
+      $('history').replaceChildren(...data.history.map(record => {
+        const parts = [record.record_id, record.summary || record.status, record.authorization_reference].filter(Boolean);
+        return element('li', parts.join(' · '));
+      }));
+      if (!data.history.length) $('history').append(element('li', 'По заказу нет записей о возвратах.'));
+    }
+
+    function analysisView({analysis, policies, decision}) {
+      $('route').textContent = routeNames[analysis.route];
+      $('findings').replaceChildren(...(analysis.evidence.findings || []).map(item => element('li', item)));
+      const matches = analysis.evidence.matching_history_record_ids || [];
+      if (matches.length) $('findings').append(element('li', 'Совпавшие записи — ' + matches.join(', ')));
+      const verifiedQuotes = new Map((analysis.evidence.model?.verified_quotes || []).map(fact => [fact.field, fact.quote]));
+      const facts = Object.entries(analysis.evidence.facts || {}).map(([field, fact]) => {
+        const source = fact.source === 'manager' ? 'Проверка менеджера' : 'Со слов клиента';
+        return element('li', '«' + (verifiedQuotes.get(field) || fact.quote) + '» · ' + source);
+      });
+      for (const conflict of analysis.evidence.conflicts || []) {
+        facts.push(element('li', 'Противоречие — ' + conflict.quotes.map(quote => '«' + quote + '»').join(' / ')));
+      }
+      $('facts').replaceChildren(...facts);
+      const ruleIds = new Set(analysis.evidence.rules || []);
+      const rules = Object.values(policies).flatMap(text => text.split(/(?=^## [PC]-)/m))
+        .filter(text => ruleIds.has(text.match(/^## ([PC]-\d+)\./)?.[1]))
+        .map(text => text.replace(/^## /, '').trim());
+      $('rules').textContent = rules.join('\n\n');
+      visible('rules', rules.length);
+      $('client-draft').value = analysis.client_draft;
+      $('manager-draft').value = analysis.manager_draft;
+      $('client-draft').readOnly = Boolean(decision);
+      $('manager-draft').readOnly = Boolean(decision);
+      visible('draft-toolbar', !decision);
+    }
+
+    function decisionView(data) {
+      const options = data.confirmation_options || [];
+      const decision = data.decision;
+      visible('decision-panel', options.length || decision);
+      visible('decision-description', decision);
+      visible('decision-reference', decision?.authorization_reference);
+      visible('decision-form', !decision && options.length);
+      $('decision-description').textContent = decision?.message || outcomes[decision?.outcome] || '';
+      $('decision-reference').textContent = decision?.authorization_reference || '';
+      $('decision-note').value = '';
+      $('decision-outcome').replaceChildren(...options.map(option => {
+        const node = element('option', outcomes[option.outcome]);
+        node.value = option.outcome;
+        return node;
+      }));
+      updateNote();
+    }
+
+    function updateNote() {
+      const option = state.card?.confirmation_options?.find(entry => entry.outcome === $('decision-outcome').value);
+      const required = Boolean(option?.requires_note);
+      visible('note-label', required);
+      $('decision-note').required = required;
+    }
+
+    function cardView(data) {
+      const item = data.case;
+      const manager = state.role === 'manager';
+      $('case-meta').textContent = [item.case_id, localDate(item.opened_at)].filter(Boolean).join(' · ');
+      $('case-status').textContent = statusNames[item.status];
+      $('case-status').dataset.status = item.status;
+      $('case-title').textContent = item.subject;
+      visible('review-actions', manager && item.status !== 'DECIDED');
+      const messages = [message(item.sender_name || 'Сообщение клиента', item.letter)];
+      for (const reply of data.replies) {
+        const internal = reply.author_role === 'manager';
+        messages.push(message(internal ? 'Проверка менеджера' : 'Ответ клиента', reply.text, internal));
+      }
+      if (!manager && data.client_draft) {
+        messages.push(message(item.status === 'AWAITING_INFORMATION' ? 'Уточнение по обращению' : 'Ход рассмотрения', data.client_draft));
+      }
+      $('dialog').replaceChildren(...messages);
+      visible('sources', manager);
+      if (manager) sourceView(data);
+      const preview = manager && data.analysis;
+      visible('analysis', preview);
+      visible('draft-panel', preview);
+      if (preview) analysisView(data);
+      const managerReply = manager && item.status === 'AWAITING_MANUAL_REVIEW';
+      visible('reply-panel', managerReply || (!manager && item.status === 'AWAITING_INFORMATION'));
+      $('reply-label').textContent = managerReply ? 'Сведения ручной проверки' : 'Ответ на уточнение';
+      $('reply-submit').textContent = managerReply ? 'Сохранить сведения' : 'Добавить ответ';
+      $('reply-text').value = '';
+      decisionView(data);
+      visible('card', true);
+    }
+
+    async function openCard(id) {
+      const data = await api('/api/cases/' + encodeURIComponent(id));
+      state.selected = id;
+      state.card = data;
+      queueView();
+      cardView(data);
+    }
+
+    function clearCard() {
+      state.selected = null;
+      state.card = null;
+      visible('card', false);
+      for (const id of ['case-meta', 'case-status', 'case-title', 'dialog', 'order-title', 'delivery',
+        'order-items', 'history-title', 'history', 'route', 'findings', 'facts', 'rules',
+        'decision-reference', 'decision-description', 'decision-outcome', 'confirm-description']) $(id).replaceChildren();
+      for (const id of ['client-draft', 'manager-draft', 'reply-text', 'decision-note']) $(id).value = '';
+    }
+
+    async function loadSession(info) {
+      clearCard();
+      state.role = info.role;
+      state.queue = [];
+      queueView();
+      visible('welcome', !info.role);
+      visible('workspace', Boolean(info.role));
+      if (!info.role) return;
+      state.queue = await api('/api/cases');
+      const selected = state.queue.find(item => item.case_id === info.case_id) || state.queue[0];
+      if (selected) await openCard(selected.case_id);
+      else queueView();
+    }
+
+    function choose(role) {
+      return work(async () => {
+        const body = role === 'client' ? {role, case_id: state.selected} : {role};
+        const info = await api('/api/session', body);
+        await loadSession(info);
+      });
+    }
+
+    function change(action, body, text) {
+      return work(async () => {
+        const id = state.selected;
+        if (action === 'analyze') feedback('Разбираем обращение…');
+        await api('/api/cases/' + encodeURIComponent(id) + '/' + action, body);
+        state.queue = await api('/api/cases');
+        await openCard(id);
+        feedback(text);
+      });
+    }
+
+    $('open-queue').addEventListener('click', () => choose('manager'));
+    $('role-manager').addEventListener('click', () => choose('manager'));
+    $('role-client').addEventListener('click', () => choose('client'));
+    $('analyze').addEventListener('click', () => change('analyze', {}, 'Разбор сохранён.'));
+    $('manual').addEventListener('click', () => change('review', {}, 'Дело передано на ручную проверку.'));
+    $('decision-outcome').addEventListener('change', updateNote);
+    $('draft-form').addEventListener('submit', event => {
+      event.preventDefault();
+      change('drafts', {
+        version: state.card.case.version, client_draft: $('client-draft').value, manager_draft: $('manager-draft').value,
+      }, 'Черновики сохранены.');
+    });
+    $('reply-form').addEventListener('submit', event => {
+      event.preventDefault();
+      change('reply', {version: state.card.case.version, text: $('reply-text').value}, 'Сведения добавлены к делу.');
+    });
+    $('decision-form').addEventListener('submit', event => {
+      event.preventDefault();
+      $('confirm-description').textContent = state.selected + ' · ' + outcomes[$('decision-outcome').value];
+      $('confirm-dialog').showModal();
+    });
+    $('confirm').addEventListener('click', () => {
+      const body = {version: state.card.case.version, outcome: $('decision-outcome').value};
+      if ($('decision-note').required) body.note = $('decision-note').value;
+      $('confirm-dialog').close();
+      change('confirm', body, 'Решение сохранено.');
+    });
+    work(async () => loadSession(await api('/api/session')));
+  </script>
+</body>
+</html>
